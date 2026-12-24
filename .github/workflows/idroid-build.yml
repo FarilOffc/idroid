@@ -471,6 +471,43 @@ jobs:
           tar -xf build/ios/ios.tar -C build
           tar -tf build/ios/ios.tar | cut -d/ -f1-3 | sort -u
 
+      - name: Ambil iOS Guest & Metal Bundle dari Release Resmi tiann/iDroid (mode linux-only)
+        if: ${{ inputs.build_mode != 'full' }}
+        working-directory: ${{ inputs.idroid_path || 'idroid_client' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK_URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/tiann/iDroid/releases/latest \
+            | jq -r '.assets[] | select(.name | endswith(".apk")) | .browser_download_url' | head -1)
+          if [ -z "$APK_URL" ]; then
+            APK_URL=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/tiann/iDroid/releases \
+              | jq -r '.[].assets[] | select(.name | endswith(".apk")) | .browser_download_url' | head -1)
+          fi
+          echo "Mengunduh aset iOS guest & Metal bundle dari: $APK_URL"
+          mkdir -p /tmp/idroid-ref
+          curl -fSL "$APK_URL" -o /tmp/idroid-ref/ref.apk
+          unzip -q -o /tmp/idroid-ref/ref.apk "assets/*" -d /tmp/idroid-ref
+          mkdir -p build/gpu/bundle build/camera build/guest-airplay build/guest-audio \
+            build/guest-gamepad build/guest-installer build/guest-dns build/guest-location build/guest-cellular
+          [ -d /tmp/idroid-ref/assets/gpu/reims-graphics.bundle ] && cp -a /tmp/idroid-ref/assets/gpu/reims-graphics.bundle build/gpu/bundle/
+          [ -f /tmp/idroid-ref/assets/camera/ISP.mediacapture ] && cp -a /tmp/idroid-ref/assets/camera/ISP.mediacapture build/camera/
+          [ -f /tmp/idroid-ref/assets/daemons/idroid-camera-zoom.dylib ] && cp -a /tmp/idroid-ref/assets/daemons/idroid-camera-zoom.dylib build/camera/
+          [ -f /tmp/idroid-ref/assets/airplay/H264H7.videoencoder ] && cp -a /tmp/idroid-ref/assets/airplay/H264H7.videoencoder build/guest-airplay/
+          [ -d /tmp/idroid-ref/assets/audio/iDroidAudio.driver ] && cp -a /tmp/idroid-ref/assets/audio/iDroidAudio.driver build/guest-audio/
+          [ -d /tmp/idroid-ref/assets/gamepad/GamepadOutput.plugin ] && cp -a /tmp/idroid-ref/assets/gamepad/GamepadOutput.plugin build/guest-gamepad/
+          for f in idroid-installd idroid-pkgclient idroid-map-snapshot.dylib idroid-sensors.dylib idroid-status-bar.dylib; do
+            [ -f "/tmp/idroid-ref/assets/daemons/$f" ] && cp -a "/tmp/idroid-ref/assets/daemons/$f" build/guest-installer/
+          done
+          [ -d /tmp/idroid-ref/assets/share/Payload ] && mkdir -p build/guest-installer/share && cp -a /tmp/idroid-ref/assets/share/Payload build/guest-installer/share/
+          [ -f /tmp/idroid-ref/assets/daemons/idroid-dns ] && cp -a /tmp/idroid-ref/assets/daemons/idroid-dns build/guest-dns/
+          [ -f /tmp/idroid-ref/assets/daemons/idroid-location ] && cp -a /tmp/idroid-ref/assets/daemons/idroid-location build/guest-location/
+          [ -f /tmp/idroid-ref/assets/cellular/idroid-cellular ] && cp -a /tmp/idroid-ref/assets/cellular/idroid-cellular build/guest-cellular/
+          chmod -R a+rX build/
+          chmod +x build/guest-installer/idroid-installd build/guest-installer/idroid-pkgclient build/guest-dns/idroid-dns build/guest-location/idroid-location build/guest-cellular/idroid-cellular 2>/dev/null || true
+          rm -rf /tmp/idroid-ref
+          ls -la build/gpu/bundle/ build/guest-installer/
+
       - name: Build ikernel (Android arm64)
         working-directory: ${{ inputs.idroid_path || 'idroid_client' }}
         run: |
